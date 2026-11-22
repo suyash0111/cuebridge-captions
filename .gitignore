@@ -1,0 +1,15 @@
+/runtime/
+/models/
+/library/
+/deck_runtime/
+/Caption Engine.exe
+/native-engine.json
+/owner.sid
+/work/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.apkg
+*.log
+.env
+.env.*

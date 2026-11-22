@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "CueBridge \u00b7 Bilingual player",
+  "version": "2.1.0",
+  "description": "Prepare English and German subtitles and display them on the video's own timeline.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging",
+    "tabCapture",
+    "offscreen",
+    "sidePanel",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_title": "CueBridge \u00b7 Open episode panel"
+  },
+  "background": {
+    "service_worker": "start.js"
+  },
+  "side_panel": {
+    "default_path": "sidebar.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "dashboard-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*"
+  ]
+}
