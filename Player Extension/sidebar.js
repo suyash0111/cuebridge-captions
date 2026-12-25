@@ -23,7 +23,7 @@ function display(data){
   episode=data.episode||null;$("episode").hidden=!episode;$("idle").hidden=!!episode;
   if(episode){
     $("title").textContent=episode.title;$("status").textContent=[data.state.status,data.state.audio,data.state.archiveError].filter(Boolean).join("\n");
-    $("process").disabled=$("load").disabled=!!data.state.busy;
+    $("process").disabled=$("audioOnly").disabled=$("load").disabled=!!data.state.busy;
   }else{
     $("status").textContent=data.status||"";
     if(data.origins){$("origins").replaceChildren(...data.origins.map(o=>new Option(o,o)));$("embed").hidden=!data.origins.length;}
@@ -44,6 +44,7 @@ async function command(action,args=[]){
   const data=await send(action,{id:episode.id,args});if(version===revision)display(data);
 }
 click("process",()=>command("process",[$("source").value,$("target").value]));
+click("audioOnly",()=>command("process",[$("source").value,$("target").value,true]));
 click("advanced",()=>command("advanced"));click("clear",()=>command("clear"));
 click("load",async()=>{const id=episode.id;const rows=await allRows(id);if(episode?.id===id)await command("load",[rows,$("target").value]);});
 click("find",()=>refresh("find"));

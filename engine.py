@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from functools import cached_property, lru_cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -5,16 +6,53 @@ import os
 import re
 
 import ctranslate2
+import numpy as np
 import sentencepiece
 from faster_whisper import WhisperModel
 
 MODELS = Path(__file__).resolve().parent / "models"
 
 
+# Live packets contain at most three seconds of audio. The shorter encoder
+# input keeps ample silence after the phrase without encoding 30 seconds.
+_live_encoder_frames = ContextVar("live_encoder_frames", default=None)
+
+
+class ClipWhisperModel(WhisperModel):
+    def encode(self, features):
+        limit = _live_encoder_frames.get()
+        if limit is not None and features.shape[-1] > limit:
+            features = np.ascontiguousarray(features[..., :limit])
+        return super().encode(features)
+
+    def transcribe_clip(self, audio, **options):
+        sample_rate = self.feature_extractor.sampling_rate
+        if not isinstance(audio, np.ndarray) or audio.ndim != 1 or audio.size > sample_rate * 3.2:
+            return self.transcribe(audio, **options)
+
+        token = _live_encoder_frames.set(1000)
+        try:
+            segments, info = self.transcribe(audio, **options)
+            segments = list(segments)
+        except (RuntimeError, ValueError):
+            segments, info = None, None
+        finally:
+            _live_encoder_frames.reset(token)
+
+        if segments is None:
+            return self.transcribe(audio, **options)
+        if info.duration_after_vad > 0.15 and (
+            not segments or info.language_probability < 0.55
+            or any(segment.avg_logprob < -0.8 for segment in segments)
+        ):
+            return self.transcribe(audio, **options)
+        return segments, info
+
+
 class CaptionEngine:
     @cached_property
     def speech(self):
-        return WhisperModel(str(MODELS / "speech"), device="cpu", compute_type="int8",
+        return ClipWhisperModel(str(MODELS / "speech"), device="cpu", compute_type="int8",
                             cpu_threads=min(6, os.cpu_count() or 2), local_files_only=True)
 
     @lru_cache(maxsize=2)
@@ -34,28 +72,63 @@ class CaptionEngine:
         translated = decoder.decode(result.hypotheses[0]).strip()
         return (translated, text) if german else (text, translated)
 
-    def captions(self, audio, language, live=False, include_language=False, short_clip=False, hint=None, on_recognized=None):
-        options = dict(language=language, beam_size=1 if live or short_clip else 3,
+    def captions(self, audio, language, live=False, include_language=False, short_clip=False, on_recognized=None):
+        options = dict(language=language, beam_size=1 if live else 3,
                        condition_on_previous_text=False, vad_filter=not live)
         if short_clip:
-            options["temperature"] = 0.0
-            options["vad_parameters"] = {"min_speech_duration_ms": 100, "min_silence_duration_ms": 200}
-        segments, info = self.speech.transcribe(audio, **options)
-        if short_clip and language is None and hint in {"de","en"} and info.language != hint and info.language_probability < 0.85:
-            options["language"] = hint
-            segments, info = self.speech.transcribe(audio, **options)
+            options.update(
+                temperature=0.0,
+                word_timestamps=True,
+                vad_parameters={
+                    "threshold": 0.35,
+                    "min_speech_duration_ms": 100,
+                    "min_silence_duration_ms": 300,
+                    "speech_pad_ms": 180,
+                },
+            )
+        speech = self.speech
+        if short_clip and isinstance(speech, ClipWhisperModel):
+            segments, info = speech.transcribe_clip(audio, **options)
+        else:
+            segments, info = speech.transcribe(audio, **options)
         language = info.language
         if language not in {"de", "en"}:
             options["language"] = language
             segments, _ = self.speech.transcribe(audio, task="translate", **options)
             language = "en"
         for segment in segments:
-            text = segment.text.strip()
-            if text and segment.end > segment.start:
+            phrases = caption_phrases(segment) if short_clip else [
+                (segment.start, segment.end, segment.text.strip())
+            ]
+            for start, end, text in phrases:
+                if not text or end <= start:
+                    continue
                 if on_recognized is not None:
-                    on_recognized((segment.start, segment.end, text, language))
-                row = (segment.start, segment.end, *self.bilingual(text, language))
+                    on_recognized((start, end, text, language))
+                row = (start, end, *self.bilingual(text, language))
                 yield (*row, language) if include_language else row
+
+
+def caption_phrases(segment):
+    """Align live cues to words and break long passages at readable boundaries."""
+    words = [word for word in (segment.words or []) if word.word.strip()]
+    if not words or words[-1].end <= words[0].start:
+        return [(segment.start, segment.end, " ".join(segment.text.split()))]
+    phrases = []
+    start = end = words[0].start
+    text = ""
+    for word in words:
+        if text and end > start and (word.start - end > 0.6 or len(text + word.word) > 85):
+            phrases.append((start, end, " ".join(text.split())))
+            start, text = word.start, ""
+        text += word.word
+        end = word.end
+    if text and end > start:
+        phrases.append((start, end, " ".join(text.split())))
+    elif text and phrases:
+        first, last, previous = phrases[-1]
+        phrases[-1] = (first, last, " ".join((previous + text).split()))
+    return phrases
 
 
 def stamp(seconds):

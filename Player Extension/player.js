@@ -43,7 +43,9 @@ globalThis.cueBridgeMountPlayer = (selected) => {
       for(const cue of [...timed,...spoken,...Array.from(liveTrack?.activeCues||[])]){
         const pair=pairs.get(cue);if(!pair)continue;
         const [first,second]=globalThis.cueBridgeTarget==="de"?[pair[1],pair[0]]:pair;
-        const text="<c.cbOriginal>"+escape(first)+"</c>\n<c.cbTranslation>"+escape(second)+"</c>";
+        const clean=globalThis.cueBridgeCleanCaption;
+        const text=[["cbOriginal",clean(first)],["cbTranslation",clean(second)]]
+          .filter(([,line])=>line).map(([style,line])=>"<c."+style+">"+escape(line)+"</c>").join("\n");
         if(cue.text!==text)cue.text=text;
       }
     }
@@ -72,6 +74,7 @@ globalThis.cueBridgeMountPlayer = (selected) => {
     if (document.querySelector(".html5-video-player.ad-showing")) throw Error("Wait for the advertisement to finish, then open the extension on the video.");
   }
   function clear() {
+    resetScreenHistory();
     siteMask.update(false);
     display?.remove();
     if (ourTrack) {
@@ -129,7 +132,10 @@ globalThis.cueBridgeMountPlayer = (selected) => {
       liveCue=new VTTCue(now,now+readingTime*video.playbackRate,"");
       pairs.set(liveCue,[de,en]);liveTrack.addCue(liveCue);paint();
     }
-    return {paint,showLive,clearLive,setPair:(cue,de,en)=>{pairs.set(cue,[de,en]);globalThis.cueBridgeArchive?.(video,[[cue.startTime,cue.endTime,en,de]],1);},alreadyCaptioned(time){
+    return {paint,showLive,clearLive,setPair(cue,de,en,archive=true){
+      pairs.set(cue,[de,en]);
+      if(archive && de && en)globalThis.cueBridgeArchive?.(video,[[cue.startTime,cue.endTime,en,de]],1);
+    },alreadyCaptioned(time){
       return Array.from(ourTrack?.cues||[]).some(c=>c.startTime<=time && time<c.endTime) ||
         (screenStart!==null && screenStart<=time && time<=video.currentTime) ||
         screenRanges.some(([a,b])=>a<=time && time<=b);

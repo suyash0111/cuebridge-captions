@@ -55,12 +55,12 @@ async function open(key,id){
         let energy=0;
         for(const v of wave)energy+=v*v;
         const now=performance.now(),elapsed=now-started;
-        if(energy/wave.length>0.00006){firstVoice||=now;lastVoice=now;}
-        const phraseEnded=firstVoice && (now-lastVoice>=200 || now-firstVoice>=2700);
+        if(energy/wave.length>0.000004){firstVoice||=now;lastVoice=now;}
+        const phraseEnded=firstVoice && (now-lastVoice>=175 || elapsed>=2900);
         if(phraseEnded || (!firstVoice && elapsed>=1600)){
           duration=elapsed/1000;
           rec.stop();record();
-        }else{timer=setTimeout(boundary,80);}
+        }else{timer=setTimeout(boundary,55);}
       }
       timer=setTimeout(boundary,100);
     }

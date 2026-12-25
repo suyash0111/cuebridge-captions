@@ -109,13 +109,16 @@ async function uploadAudio(engine,url){
     await flush();return size>0;
   }finally{reader.releaseLock();}
 }
-let stopGapAudio,stopTrackChoice;
-function listenForGaps(language,hint){
+let stopGapAudio,stopTrackChoice,speechLanguage;
+function listenForGaps(language){
+  speechLanguage=language;
+  if(stopGapAudio)return;
   let stopped=false,audioPort,stopCapture;
   const stop=()=>{
     stopped=true;stopCapture?.();audioPort?.close();
     if(stopGapAudio===stop)stopGapAudio=null;
   };
+  stop.reset=()=>stopCapture?.reset?.();
   stopGapAudio=stop;
   (async()=>{
     try{
@@ -131,9 +134,9 @@ function listenForGaps(language,hint){
         });
         await warmed;
         const trackLanguage=player("audioLanguage");
-        const spoken=language==="auto" && ["en","de"].includes(trackLanguage)?trackLanguage:language;
+        const spoken=speechLanguage==="auto" && ["en","de"].includes(trackLanguage)?trackLanguage:speechLanguage;
         preview=onRecognized;
-        const response=await audioPort.request({command:"listen",language:spoken,hint:hint(),interim:true,data});
+        const response=await audioPort.request({command:"listen",language:spoken,interim:true,data});
         preview=null;
         if(!stopped){
           audioStatus.textContent=response.rows.length?"Live audio captions are on. Replay uses the original speech times.":response.audible?"Receiving tab audio. Waiting for recognizable speech…":"The browser supplied silent audio. Listening for speech…";
@@ -157,6 +160,7 @@ function endPreparation(keepAudio=false){
 }
 async function prepare(localMedia){
   globalThis.cueBridgeAutoFollow=true;
+  globalThis.cueBridgeAudioOnly=false;
   endPreparation();
   player("clear");
   const lang=select.value;
@@ -212,7 +216,7 @@ async function prepare(localMedia){
       const input=await player("input",lang);
       if(input?.rows){
         source=input.source;
-        listenForGaps(lang,()=>input.language);
+        listenForGaps(lang);
         if(input.track){
           const switchToAudio=()=>{if(currentEngine===engine)followScreen(true).catch(err=>status(err.message));};
           stopTrackChoice=player("watchOff",input.track,switchToAudio);
@@ -224,7 +228,7 @@ async function prepare(localMedia){
         if(input.track)loadedTrack=input;
       }else if(input?.url){
         source="the audio";
-        listenForGaps(lang,()=>null);
+        listenForGaps(lang);
         try{
           if(!await uploadAudio(engine,input.url)){await followScreen(true);return;}
           await engine.request({command:"audio",language:lang});
@@ -266,12 +270,12 @@ async function followScreen(keepAudio=false){
   endPreparation(keepAudio);
   const engine=connectEngine(()=>{});
   currentEngine=engine;
-  let surface,latest="",generation=0,working=false,sourceHint="";
+  let surface,latest="",generation=0,working=false;
   const cache=new Map();
   async function follow(text,epoch){
     latest=text;generation=epoch;
     if(!text)return;
-    if(cache.has(text)){sourceHint=cache.get(text).language;surface.display(text,cache.get(text),epoch);return;}
+    if(cache.has(text)){surface.display(text,cache.get(text),epoch);return;}
     if(working)return;
     working=true;
     try{
@@ -279,7 +283,7 @@ async function followScreen(keepAudio=false){
         const original=latest,version=generation;
         const value=await engine.request({command:"translate",language,text:original,screen:true});
         if(currentEngine!==engine)return;
-        cache.set(original,value);sourceHint=value.language;
+        cache.set(original,value);
         surface.display(original,value,version);
         if(latest===original && generation!==version)surface.display(original,value,generation);
         status("Following on-screen subtitles. You can close this panel.");
@@ -294,9 +298,19 @@ async function followScreen(keepAudio=false){
     surface=player("followScreen",follow);
     status("Looking for captions on the playing video…");
     stopWatching=()=>surface.stop();
-    if(!keepAudio || !stopGapAudio)listenForGaps(language,()=>sourceHint);
+    if(!keepAudio || !stopGapAudio)listenForGaps(language);
   }catch(err){endPreparation();throw err;}
 }
+function prepareAudio(){
+  globalThis.cueBridgeAutoFollow=true;
+  globalThis.cueBridgeAudioOnly=true;
+  endPreparation(true);
+  player("clear");
+  stopGapAudio?.reset();
+  status("Captioning from spoken audio");
+  listenForGaps(select.value);
+}
+
 function parseTrack(text){
   const rows=[];
   const pattern=/^((?:\d+:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d+:)?\d{2}:\d{2}[.,]\d{3})/;
@@ -340,14 +354,14 @@ byId("clear").onclick=e=>{if(e.isTrusted)action(async()=>{globalThis.cueBridgeAu
 globalThis.cueBridgePanel={
   identity:videoPlayer.identity,show,remove,
   state:()=>({status:info.textContent,audio:audioStatus.hidden?"":audioStatus.textContent,busy,language:select.value,...videoPlayer.info()}),
-  process(language,target){if(busy)return;select.value=language;globalThis.cueBridgeTarget=target;action(prepare);},
+  process(language,target,audioOnly=false){if(busy)return;select.value=language;globalThis.cueBridgeTarget=target;action(audioOnly?prepareAudio:prepare);},
   load(saved,target){if(busy)throw Error("Wait for preparation to finish.");endPreparation();globalThis.cueBridgeTarget=target;
     player("attach",saved.map(([a,b,en,de])=>[a,b,de,en]),false,false);status(saved.length+" saved cues loaded.");},
   clear(){endPreparation();globalThis.cueBridgeAutoFollow=false;player("clear");status("Captions removed.");},
   advanced(){place();host.style.setProperty("display","block","important");settings.open=true;}
 };
 place();host.style.setProperty("display","none","important");
-if(!globalThis.cueBridgeSidebar || globalThis.cueBridgeAutoFollow)action(prepare);
+if(!globalThis.cueBridgeSidebar || globalThis.cueBridgeAutoFollow)action(globalThis.cueBridgeAudioOnly?prepareAudio:prepare);
 };
 globalThis.cueBridgeMountPanel();
 if(!globalThis.cueBridgeEpisodeTimer){

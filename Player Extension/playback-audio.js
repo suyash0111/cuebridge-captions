@@ -9,8 +9,11 @@
     let lastReset=performance.timeOrigin+performance.now();
     const pending=[];
     const covered = [];
+    function cueText(text) {
+      return text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
     function cue(start,end,text) {
-      return new VTTCue(start,end,text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"));
+      return new VTTCue(start,end,cueText(text));
     }
     async function process() {
       if (working) return;
@@ -21,9 +24,17 @@
           if (covered.some(([a,b])=>a<=clip.start+.08 && b>=clip.end-.08)) continue;
           const canPreview=(start,end)=>!stopped && clip.epoch===epoch && !video.paused && !video.seeking &&
             video.currentTime>=start && !presentation.alreadyCaptioned((start+end)/2);
+          const interim=new Map();
           const rows = await recognize(clip.base64,([a,b,text,language])=>{
             const start=clip.start+a*clip.rate,end=Math.min(clip.end,clip.start+b*clip.rate);
-            if(end>start && canPreview(start,end))presentation.showLive(language==="de"?text:"",language==="en"?text:"");
+            if(stopped || clip.epoch!==epoch || end<=start || presentation.alreadyCaptioned((start+end)/2))return;
+            const de=language==="de"?text:"",en=language==="en"?text:"";
+            const line=cue(start,end,text);
+            interim.set(a+":"+b,line);
+            presentation.setPair(line,de,en,false);
+            captions.addCue(line);
+            if(canPreview(start,end))presentation.showLive(de,en);
+            presentation.paint();
           });
           if (stopped || clip.epoch!==epoch) continue;
           if(!rows.length)continue;
@@ -33,10 +44,14 @@
           for(const [a,b,en,de] of rows){
             const start=clip.start+a*clip.rate, end=Math.min(clip.end,clip.start+b*clip.rate);
             if(end<=start || presentation.alreadyCaptioned((start+end)/2))continue;
-            const line=cue(start,end,de+"\n"+en);
+            const partial=interim.get(a+":"+b);
+            const line=partial || cue(start,end,de+"\n"+en);
             presentation.setPair(line,de,en);
-            const existing=Array.from(captions.cues||[]).some(c=>start<c.endTime && end>c.startTime && c.text===line.text);
-            if(!existing)captions.addCue(line);
+            if(partial)partial.text=cueText(de+"\n"+en);
+            if(!partial){
+              const existing=Array.from(captions.cues||[]).some(c=>start<c.endTime && end>c.startTime && c.text===line.text);
+              if(!existing)captions.addCue(line);
+            }
             if(canPreview(start,end))latest=[de,en];
           }
           if(latest)presentation.showLive(...latest);
@@ -122,6 +137,12 @@
       void chrome.runtime.lastError;
       if(!stopped){tabPort=null;audioUnavailable("The browser closed the tab audio connection.");}
     });
+    stop.reset = () => {
+      reset();
+      covered.length = 0;
+      for (const line of Array.from(captions.cues || [])) captions.removeCue(line);
+      presentation.paint();
+    };
     return stop;
   };
 })();

@@ -115,10 +115,17 @@ def run():
                 clip = io.BytesIO(base64.b64decode(message["data"], validate=True))
                 samples = decode_media(clip, allow_silence=True)
                 rows = []
-                if abs(samples).max() > 0.001:
+                peak = float(abs(samples).max())
+                audible = 0.0001 <= peak
+                if audible:
+                    if peak < 0.12:
+                        samples = samples * min(8.0, 0.12 / peak)
                     partial = (lambda row: send("recognized", row)) if message.get("interim", True) else None
-                    rows = list(engine.captions(samples, None if language=="auto" else language, include_language=True, short_clip=True, hint=message.get("hint"), on_recognized=partial))
-                send("reply", {"rows": rows, "audible": bool(abs(samples).max() > 0.001)})
+                    rows = list(engine.captions(
+                        samples, None if language == "auto" else language,
+                        include_language=True, short_clip=True, on_recognized=partial,
+                    ))
+                send("reply", {"rows": rows, "audible": audible})
             elif cmd == "chunk":
                 media.write(base64.b64decode(message["data"], validate=True))
                 send("reply", True)

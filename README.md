@@ -15,7 +15,7 @@ CueBridge is a Windows app and browser extension for learning with synchronized 
 
 - Displays two subtitle lines on supported video pages. Saved cues follow the video clock when you seek or change playback speed.
 - Transcribes local video or audio and translates SRT and WebVTT files. Export bilingual SRT subtitles from the dashboard or desktop app.
-- Shows recognized speech during the first playthrough. The translation follows when processing finishes. CueBridge saves speech cues at their original timestamps for replay.
+- Shows recognized speech during the first playthrough. Choose **Listen to audio** to caption the spoken dialogue independently of the player’s subtitle wording. In the **Audio language** field, choose German or English for a known dub. CueBridge saves speech cues at their estimated positions for replay.
 - Keeps episode and file history in a local SQLite library. The dashboard includes word lookup and Anki sentence decks with optional media clips.
 
 ## Run on Windows
@@ -43,7 +43,7 @@ The dashboard binds to localhost and starts when you run its launcher. The exten
 
 ## Playback limits
 
-On the first pass, audio captions can take a few seconds to appear. Some streaming players restrict access to audio or timed subtitles. On those pages, availability depends on the player and browser. A matching subtitle file is another way to load timed captions.
+On the first pass, captions appear after CueBridge has enough audio to recognize a phrase. Short live clips use a faster recognition pass and retry with the full recognition window if confidence is low. Playback continues while both lines are prepared. Use a matching timed subtitle file for synchronized captions from the start. Quiet dialogue can be picked up more readily, but voices under a soundtrack or talking over each other can still be missed. Music and sound-effect labels come from available closed-caption tracks. Some streaming players restrict access to audio or timed subtitles. On those pages, availability depends on the player and browser. A matching subtitle file is another way to load timed captions.
 
 ## Credits
 

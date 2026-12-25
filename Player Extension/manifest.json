@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CueBridge \u00b7 Bilingual player",
-  "version": "2.1.0",
+  "version": "2.2.1",
   "description": "Prepare English and German subtitles and display them on the video's own timeline.",
   "permissions": [
     "activeTab",
